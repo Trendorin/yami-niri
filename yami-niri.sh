@@ -81,7 +81,12 @@ build() {
   (
     cd "$SRC/yami-niri"
     export RUSTFLAGS="-C target-cpu=native" NIRI_BUILD_VERSION_STRING="$VERSION ($(git rev-parse --short=8 HEAD))"
-    command -v mold >/dev/null && RUSTFLAGS+=" -C link-arg=-fuse-ld=mold"
+    if command -v mold >/dev/null 2>&1; then
+      RUSTFLAGS+=" -C link-arg=-fuse-ld=mold"
+    elif command -v ld.lld >/dev/null 2>&1 || command -v lld >/dev/null 2>&1; then
+      "${CC:-cc}" -fuse-ld=lld -Wl,--version -o /dev/null >/dev/null 2>&1 && RUSTFLAGS+=" -C link-arg=-fuse-ld=lld"
+    fi
+    [[ -z ${RUSTC_WRAPPER:-} ]] && command -v sccache >/dev/null 2>&1 && export RUSTC_WRAPPER=sccache
     nice cargo build --profile yami --locked
   )
   local rev dir old
@@ -147,10 +152,15 @@ case "${1:-status}" in
   off) off ;;
   clean)
     # only the trees this script makes: a YAMI_NIRI_SRC pointing at another folder is never removed
-    for e in "$SRC"/* "$SRC"/.[!.]*; do
-      [[ -e $e ]] || continue
+    for e in "$SRC"/* "$SRC"/.[!.]* "$SRC"/..?*; do
+      [[ -e $e || -L $e ]] || continue
       case ${e##*/} in yami-niri | yami-smithay) ;; *) echo "$(t "не папка исходников yami-niri, не трогаю:" "not a yami-niri source folder, left alone:") $SRC" >&2; exit 1 ;; esac
     done
+    if [[ ${2:-} != --force && ${YAMI_NIRI_FORCE:-} != 1 ]]; then
+      if own_work "$SRC/yami-niri" "$HERE/patches/niri" || own_work "$SRC/yami-smithay" "$HERE/patches/smithay"; then
+        die "$(t "в $SRC есть невыгруженная работа: выгрузи патчи (git format-patch) или запусти clean --force" "$SRC has unexported work: export patches (git format-patch) or run clean --force")"
+      fi
+    fi
     rm -rf -- "$SRC" && say "$(t "исходники и кеш сборки удалены" "sources and build cache removed")" ;;
   status)
     if [[ -f $DROPIN ]]; then
