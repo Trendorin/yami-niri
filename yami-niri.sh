@@ -32,20 +32,30 @@ say() { printf '\e[38;2;196;22;28m▸\e[0m %s\n' "$*"; }
 die() { printf '\e[38;2;255;59;47m✕ %s\e[0m\n' "$*" >&2; exit 1; }
 
 # work on the patches lives in these trees (CLAUDE.md, «Fork patch»): a rebuild never throws away
-# edits, files not yet added or a commit that patches/ does not hold (by patch-id; the series' own
-# commits, made by yami@localhost in patch_tree, come from patches/ anyway). YAMI_NIRI_FORCE=1 discards them
-own_work() { # dir patches-dir
-  [[ -d "$1/.git" ]] || return 1
-  [[ -n "$(git -C "$1" status --porcelain 2>/dev/null)" ]] && return 0
-  local have="" p c
-  for p in "$2"/*.patch; do
-    [[ -f $p ]] && have+=" $(git -C "$1" patch-id --stable <"$p" | cut -d' ' -f1)"
+# edits, files not yet added or a commit that patches/ does not hold (by patch-id).
+# YAMI_NIRI_FORCE=1 discards them.
+own_work() { # dir patches-dir [additional refs to protect during clean]
+  local tree="$1" patches="$2" status commits stashes have="" p c
+  shift 2
+  [[ -e $tree || -L $tree ]] || return 1
+  [[ -d $tree/.git && ! -L $tree ]] || return 0
+  status="$(git -C "$tree" status --porcelain --untracked-files=all)" || return 0
+  [[ -z $status ]] || return 0
+  if (($#)); then
+    stashes="$(git -C "$tree" stash list)" || return 0
+    [[ -z $stashes ]] || return 0
+  fi
+  commits="$(git -C "$tree" rev-list HEAD "$@" --not --remotes=origin)" || return 0
+  [[ -n $commits ]] || return 1
+  for p in "$patches"/*.patch; do
+    [[ -f $p ]] || continue
+    p="$(git -C "$tree" patch-id --stable <"$p" | cut -d' ' -f1)" || return 0
+    have+=" $p"
   done
   while read -r c; do
-    [[ $(git -C "$1" log -1 --format=%ce "$c") == yami@localhost ]] && continue
-    p="$(git -C "$1" show "$c" | git -C "$1" patch-id --stable | cut -d' ' -f1)"
+    p="$(git -C "$tree" show "$c" | git -C "$tree" patch-id --stable | cut -d' ' -f1)" || return 0
     [[ -n $p && " $have " == *" $p "* ]] || return 0
-  done < <(git -C "$1" rev-list HEAD --not --remotes 2>/dev/null)
+  done <<<"$commits"
   return 1
 }
 
@@ -152,16 +162,17 @@ case "${1:-status}" in
   off) off ;;
   clean)
     # only the trees this script makes: a YAMI_NIRI_SRC pointing at another folder is never removed
+    [[ ! -L $SRC ]] || die "$(t "папка исходников — ссылка" "the source folder is a symlink"): $SRC"
     for e in "$SRC"/* "$SRC"/.[!.]* "$SRC"/..?*; do
       [[ -e $e || -L $e ]] || continue
       case ${e##*/} in yami-niri | yami-smithay) ;; *) echo "$(t "не папка исходников yami-niri, не трогаю:" "not a yami-niri source folder, left alone:") $SRC" >&2; exit 1 ;; esac
     done
     if [[ ${2:-} != --force && ${YAMI_NIRI_FORCE:-} != 1 ]]; then
-      if own_work "$SRC/yami-niri" "$HERE/patches/niri" || own_work "$SRC/yami-smithay" "$HERE/patches/smithay"; then
+      if own_work "$SRC/yami-niri" "$HERE/patches/niri" --branches || own_work "$SRC/yami-smithay" "$HERE/patches/smithay" --branches; then
         die "$(t "в $SRC есть невыгруженная работа: выгрузи патчи (git format-patch) или запусти clean --force" "$SRC has unexported work: export patches (git format-patch) or run clean --force")"
       fi
     fi
-    rm -rf -- "$SRC" && say "$(t "исходники и кеш сборки удалены" "sources and build cache removed")" ;;
+    rm -rf -- "$SRC/yami-niri" "$SRC/yami-smithay" && say "$(t "исходники и кеш сборки удалены" "sources and build cache removed")" ;;
   status)
     if [[ -f $DROPIN ]]; then
       echo "yami-niri: $("$LIB/current/niri" --version 2>/dev/null || echo "$(t "сломан" "broken")") — $(readlink -f "$LIB/current/niri")"
