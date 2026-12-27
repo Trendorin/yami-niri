@@ -82,7 +82,8 @@ patch_tree() { # dir patches-dir
 # The system libraries niri links, as pkg-config names them. libdisplay-info is the one whose crate
 # also refuses versions that are too new (its -sys crate, `system-deps`): raise LDI_BELOW together
 # with that crate in patches/ (the commit of patches/niri/0006 shows both places)
-LIBS=(libdisplay-info libinput libudev libdrm gbm egl xkbcommon libseat wayland-server cairo-gobject pangocairo libpipewire-0.3 libspa-0.2)
+# only what the build really asks for: one name too many here stops a system where it would have built
+LIBS=(libdisplay-info libinput libudev gbm xkbcommon libseat cairo-gobject pangocairo libpipewire-0.3 libspa-0.2)
 LDI_FROM=0.1 LDI_BELOW=0.5
 
 # before the download, not twenty minutes into the build: what is missing or does not fit, in one line
