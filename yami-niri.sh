@@ -5,6 +5,7 @@
 # fork fails to start. `niri msg` resolves to the fork through ~/.local/bin/niri.
 #
 #   yami-niri.sh build [--yes]   fetch, patch and build (5–25 min), enable from the next login
+#   yami-niri.sh check    only see that this system can build it: libraries, patches, cargo check
 #   yami-niri.sh on       enable an existing build
 #   yami-niri.sh off      back to the packaged niri (from the next login)
 #   yami-niri.sh status   which niri the next login starts
@@ -19,7 +20,7 @@ NIRI_REV="8ed0da44d974c32c6877d2f4630c314da0717ecb" # v26.04
 SMITHAY_REPO="https://github.com/Smithay/smithay.git"
 SMITHAY_REV="ff5fa7df392cecfba049ffed55cdaa4e98a8e7ef" # what niri v26.04 pins
 # .N is the series level (number of patches): the shell writes only config the running niri knows
-VERSION="26.04-yami.6"
+VERSION="26.04-yami.7"
 SRC="${YAMI_NIRI_SRC:-${XDG_CACHE_HOME:-$HOME/.cache}/yami/niri-src}"
 LIB="$HOME/.local/lib/yami-niri"
 UNITS="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/niri.service.d"
@@ -78,15 +79,46 @@ patch_tree() { # dir patches-dir
   done
 }
 
-build() {
+# The system libraries niri links, as pkg-config names them. libdisplay-info is the one whose crate
+# also refuses versions that are too new (its -sys crate, `system-deps`): raise LDI_BELOW together
+# with that crate in patches/ (the commit of patches/niri/0006 shows both places)
+LIBS=(libdisplay-info libinput libudev libdrm gbm egl xkbcommon libseat wayland-server cairo-gobject pangocairo libpipewire-0.3 libspa-0.2)
+LDI_FROM=0.1 LDI_BELOW=0.5
+
+# before the download, not twenty minutes into the build: what is missing or does not fit, in one line
+libs_ok() {
+  local l v miss=()
   command -v cargo >/dev/null || die "$(t "нет cargo: поставь rust (или rustup)" "cargo not found: install rust (or rustup)")"
   command -v clang >/dev/null || die "$(t "нет clang: поставь clang" "clang not found: install clang")"
+  command -v pkg-config >/dev/null || die "$(t "нет pkg-config: поставь pkgconf" "pkg-config not found: install pkgconf")"
+  for l in "${LIBS[@]}"; do pkg-config --exists "$l" 2>/dev/null || miss+=("$l"); done
+  ((${#miss[@]} == 0)) || die "$(t "для сборки не хватает библиотек (пакеты с заголовками, -dev/-devel)" "the build misses libraries (packages with headers, -dev/-devel)"): ${miss[*]}"
+  v="$(pkg-config --modversion libdisplay-info)"
+  if ! pkg-config --atleast-version="$LDI_FROM" libdisplay-info || pkg-config --atleast-version="$LDI_BELOW" libdisplay-info; then
+    die "$(t "libdisplay-info $v ещё не поддерживается (нужна от $LDI_FROM и ниже $LDI_BELOW): остаётся niri из пакета, он работает как обычно. Обнови yami позже или напиши в issues" "libdisplay-info $v is not supported yet (from $LDI_FROM, below $LDI_BELOW): the packaged niri stays and works as usual. Update yami later or open an issue")"
+  fi
+}
+
+sources() {
   mkdir -p "$SRC"
   say "$(t "исходники" "sources"): niri ${NIRI_REV:0:8} (v26.04), smithay ${SMITHAY_REV:0:8}"
   checkout "$SRC/yami-smithay" "$SMITHAY_REPO" "$SMITHAY_REV" "$HERE/patches/smithay"
   checkout "$SRC/yami-niri" "$NIRI_REPO" "$NIRI_REV" "$HERE/patches/niri"
   patch_tree "$SRC/yami-smithay" "$HERE/patches/smithay"
   patch_tree "$SRC/yami-niri" "$HERE/patches/niri"
+}
+
+# CI on fresh distributions (.github/workflows/build.yml): a library that moved shows up there first
+check() {
+  libs_ok
+  sources
+  (cd "$SRC/yami-niri" && nice cargo check --locked)
+  say "$(t "собирается" "it builds here"): $VERSION"
+}
+
+build() {
+  libs_ok
+  sources
   say "$(t "сборка под" "building for") $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs) — $(t "это надолго" "this takes a while")"
   (
     cd "$SRC/yami-niri"
@@ -158,6 +190,7 @@ confirm_build() {
 
 case "${1:-status}" in
   build) [[ ${2:-} == --yes ]] || confirm_build; build ;;
+  check) check ;;
   on) on ;;
   off) off ;;
   clean)

@@ -1,0 +1,43 @@
+name: build
+# Does the series still build on a fresh system? Distributions move their libraries without asking:
+# the weekly run tells before the users do.
+on:
+  push:
+    branches: [main]
+    paths: [patches/**, yami-niri.sh, .github/workflows/build.yml]
+  pull_request:
+    paths: [patches/**, yami-niri.sh, .github/workflows/build.yml]
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: arch
+            image: "archlinux:latest"
+            prep: >-
+              pacman -Syu --noconfirm --needed bash git rust gcc clang pkgconf libinput libxkbcommon mesa libglvnd
+              libdisplay-info seatd pango cairo pipewire systemd-libs
+          - name: fedora
+            image: "fedora:latest"
+            prep: >-
+              dnf -q -y install bash git rust cargo gcc clang pkgconf-pkg-config libinput-devel libxkbcommon-devel
+              mesa-libgbm-devel mesa-libEGL-devel systemd-devel libseat-devel pipewire-devel pango-devel
+              cairo-gobject-devel libdisplay-info-devel
+    name: ${{ matrix.name }}
+    container: ${{ matrix.image }}
+    steps:
+      - name: libraries
+        run: ${{ matrix.prep }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: patches apply and it compiles
+        run: ./yami-niri.sh check

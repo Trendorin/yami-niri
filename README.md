@@ -26,6 +26,7 @@ shell it is plain niri plus the patches below, which do nothing until a config a
 | What | Where |
 |---|---|
 | `yami-niri.sh build \| on \| off \| status \| clean` | fetch, patch, build, enable from the next login |
+| `yami-niri.sh check` | only see that this system can build it: libraries, patches, `cargo check` |
 | `session.sh` | the session's `ExecStart` (systemd drop-in): starts the fork, falls back to the packaged niri if it rejects the config or dies within 15 s |
 | `patches/niri/*.patch` | on top of `NIRI_REV` (v26.04) |
 | `patches/smithay/*.patch` | on top of `SMITHAY_REV` (the rev niri v26.04 pins) |
@@ -64,6 +65,9 @@ Installed layout: `~/.local/lib/yami-niri/<rev>/niri`, `current` → the live bu
    bind matches the key of the first Latin layout, punctuation included. Upstream took the current
    layout's sym whenever it was ASCII, and Russian types «.» where US has «/»: `Mod+Shift+/` did
    nothing and `Mod+/` ran the `Mod+.` bind. Latin layouts keep their own labels, as before.
+7. **libdisplay-info 0.4** (smithay + niri): niri v26.04 pins a crate that refuses the library
+   0.4 distributions ship now. The newer crate takes 0.1 to 0.4. It is the only system library in
+   the tree with an upper limit; `yami-niri.sh` checks it before the download.
 
 `niri --version` says `26.04-yami.N (<rev>)`, where N is the series level (the number of patches).
 The shell detects the fork by `yami` and writes a fork-only key only when the running build's
