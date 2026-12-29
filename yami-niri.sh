@@ -140,8 +140,10 @@ build() {
   mv -f "$dir/niri.new" "$dir/niri"
   local cfg="${XDG_CONFIG_HOME:-$HOME/.config}/niri/config.kdl"
   if [[ -f $cfg ]]; then
-    "$dir/niri" validate -c "$cfg" >/dev/null 2>&1 ||
-      die "$(t "конфиг не прошёл проверку новым niri — не включаю" "the config fails validation with the new niri, not enabling it")"
+    # the reason is shown: a config written for a newer niri has words this one does not know (#99)
+    local why
+    why="$(NO_COLOR=1 "$dir/niri" validate -c "$cfg" 2>&1)" || { printf '%s\n' "$why" | tail -n 20 >&2
+      die "$(t "конфиг не прошёл проверку новым niri — не включаю" "the config fails validation with the new niri, not enabling it")"; }
   fi
   ln -sfn "$dir" "$LIB/current"
   for old in "$LIB"/*/; do
